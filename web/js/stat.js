@@ -19,35 +19,59 @@ function renderCPU(data) {
 
   let frag = document.createDocumentFragment();
 
-  if (data.temptemperature) {
+  let tryGetCanvasList = (cls) => {
+    let container = document.querySelector(`div.${cls}`);
+    if (container) {
+      return container.querySelectorAll("canvas");
+    }
+    return [];
+  };
+
+  let checkReuse = (cls, list) => {
+    let canvasList = tryGetCanvasList(cls);
+    return (list ? list.length : 0) == canvasList.length && canvasList.length > 0; // list could be null
+  };
+  let reuse = checkReuse("cpu-temp", data.temperature) && checkReuse("cpu-load", data.load);
+
+  if (data.temperature) {
+    let canvasList = tryGetCanvasList("cpu-temp");
+
     let t = document.querySelector("#tileflow").content.cloneNode(true);
+    t.querySelector("div.tileflow").classList.add("cpu-temp");
     t.querySelector("h3").textContent = "温度检测";
-    data.temptemperature.forEach((item) => {
-      let canvas = document.createElement("canvas");
-      canvas.setAttribute("class", "tile");
-      canvas.width = 300;
-      canvas.height = 180;
-      drawTemperature(canvas, Number(item.temptemperature), item.name);
-      t.querySelector("div.tiles").appendChild(canvas);
+    data.temperature.forEach((item, idx) => {
+      let canvas = reuse ? canvasList[idx] : document.createElement("canvas");
+      if (!reuse) {
+        canvas.setAttribute("class", "tile");
+        canvas.width = 300;
+        canvas.height = 180;
+      }
+      drawTemperature(canvas, Number(item.temperature), item.name);
+      if (!reuse) t.querySelector("div.tiles").appendChild(canvas);
     });
-    frag.appendChild(t)
+    if (!reuse) frag.appendChild(t)
   }
 
   if (data.load) {
+    let canvasList = tryGetCanvasList("cpu-load");
+
     let t = document.querySelector("#tileflow").content.cloneNode(true);
+    t.querySelector("div.tileflow").classList.add("cpu-load");
     t.querySelector("h3").textContent = "核心负载";
-    data.load.forEach((item) => {
-      let canvas = document.createElement("canvas");
-      canvas.setAttribute("class", "tile");
-      canvas.width = 300;
-      canvas.height = 180;
+    data.load.forEach((item, idx) => {
+      let canvas = reuse ? canvasList[idx] : document.createElement("canvas");
+      if (!reuse) {
+        canvas.setAttribute("class", "tile");
+        canvas.width = 300;
+        canvas.height = 180;
+      }
       drawSemiCircleGauge(canvas, Number(item.load), item.name);
-      t.querySelector("div.tiles").appendChild(canvas);
+      if (!reuse) t.querySelector("div.tiles").appendChild(canvas);
     });
-    frag.appendChild(t);
+    if (!reuse) frag.appendChild(t);
   }
 
-  document.querySelector("#cpu > div.content").replaceChildren(frag);
+  if (!reuse) document.querySelector("#cpu > div.content").replaceChildren(frag);
 }
 
 function renderMem(data) {
@@ -74,14 +98,18 @@ function renderMem(data) {
 
 function renderDisks(data) {
   let frag = document.createDocumentFragment();
+  let canvasList = document.querySelector("#disks > div.content").querySelectorAll("canvas");
+  let canvasReuse = canvasList.length == data.length;
 
-  data.forEach((item) => {
+  data.forEach((item, idx) => {
     const used = item.used_bytes * 1.0 / item.total_bytes;
 
-    let canvas = document.createElement("canvas");
-    canvas.setAttribute("class", "bar");
-    canvas.width = 800;
-    canvas.height = 120;
+    let canvas = canvasReuse ? canvasList[idx] : document.createElement("canvas");
+    if (!canvasReuse) {
+      canvas.setAttribute("class", "bar");
+      canvas.width = 800;
+      canvas.height = 120;
+    }
 
     drawProgressWithLabels(canvas, used, 0, [
       {color: '#2563eb', text: `已用：${formatSize(item.used_bytes)}`},
@@ -89,13 +117,17 @@ function renderDisks(data) {
       {color: '#000000', text: `设备：${item.device} 挂载点：${item.mount_point} 文件系统：${item.fs_type}`},
     ]);
 
-    let wrapper = document.createElement("div");
-    wrapper.setAttribute("class", "wrapper");
-    wrapper.appendChild(canvas);
-    frag.appendChild(wrapper);
+    if (!canvasReuse) {
+      let wrapper = document.createElement("div");
+      wrapper.setAttribute("class", "wrapper");
+      wrapper.appendChild(canvas);
+      frag.appendChild(wrapper);
+    }
   });
 
-  document.querySelector("#disks > div.content").replaceChildren(frag);
+  if (!canvasReuse) {
+    document.querySelector("#disks > div.content").replaceChildren(frag);
+  }
 }
 
 function renderNet(data) {
@@ -116,6 +148,47 @@ function renderNet(data) {
 }
 
 function renderDhcp(data) {
+  const board = document.querySelector("#dhcp");
+  const content = board.querySelector("div.content");
+
+  // 如果没有 DHCP 租约数据，保持隐藏
+  if (!data || data.length === 0) {
+    board.style.display = "none";
+    return;
+  }
+
+  // 有数据时显示面板
+  board.style.display = "block";
+
+  const t = document.querySelector("#dhcp-table").content.cloneNode(true);
+  const table = t.querySelector("table.dhcp-table");
+
+  const tbody = table.querySelector("tbody");
+  data.forEach((item) => {
+    const tr = document.createElement("tr");
+    const isV6 = item.protocol === "IPv6";
+
+    // 使用 textContent 防止主机名中包含特殊字符引起 XSS
+    const tdProto = document.createElement("td");
+    tdProto.innerHTML = `<span class="badge ${isV6 ? 'ipv6' : ''}">${item.protocol}</span>`;
+
+    const tdHost = document.createElement("td");
+    tdHost.textContent = item.hostname === "*" || !item.hostname ? "(未知主机)" : item.hostname;
+
+    const tdIP = document.createElement("td");
+    tdIP.textContent = item.ip;
+
+    const tdMAC = document.createElement("td");
+    tdMAC.textContent = item.mac;
+
+    const tdExpire = document.createElement("td");
+    tdExpire.textContent = item.expire_time;
+
+    tr.append(tdProto, tdHost, tdIP, tdMAC, tdExpire);
+    tbody.appendChild(tr);
+  });
+
+  content.replaceChildren(t);
 }
 
 function startFetchStat() {
@@ -131,7 +204,7 @@ function startFetchStat() {
       if (data.mem) renderMem(data.mem);
       if (data.disks) renderDisks(data.disks);
       if (data.net) renderNet(data.net);
-      if (data.dhcp) renderDhcp(data.dhcp);
+      renderDhcp(data.dhcp);
     })
     .catch(error => {
       console.error('请求发生错误:', error);

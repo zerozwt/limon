@@ -11,7 +11,7 @@ import (
 
 type CPUStats struct {
 	Model       string              `json:"model"`
-	Temperature []map[string]string `json:"temptemperature"`
+	Temperature []map[string]string `json:"temperature"`
 	Load        []map[string]string `json:"load"`
 }
 
@@ -53,7 +53,7 @@ func getCPUStats() *CPUStats {
 	temps, err := getCPUTemperatures()
 	if err == nil {
 		ret.Temperature = flattenMap(temps, func(name string, temp float64) map[string]string {
-			return map[string]string{"name": name, "temptemperature": fmt.Sprintf("%.1f", temp)}
+			return map[string]string{"name": name, "temperature": fmt.Sprintf("%.1f", temp)}
 		})
 	}
 
@@ -103,8 +103,94 @@ func getCPUModel() (string, error) {
 	return "Unknown", nil
 }
 
-// getCPUTemperatures 遍历 /sys/class/thermal/thermal_zone* 获取温度
+// getCPUTemperatures 获取 CPU 温度：优先读取 hwmon，失败或无数据时回退到 thermal_zone
 func getCPUTemperatures() (map[string]float64, error) {
+	temps := getHwmonCPUTemperatures()
+	if len(temps) > 0 {
+		return temps, nil
+	}
+	return getThermalZoneCPUTemperatures()
+}
+
+// getHwmonCPUTemperatures 从 /sys/class/hwmon/hwmon* 读取 CPU 温度
+func getHwmonCPUTemperatures() map[string]float64 {
+	temps := make(map[string]float64)
+
+	hwmons, err := filepath.Glob("/sys/class/hwmon/hwmon*")
+	if err != nil {
+		return temps
+	}
+
+	for _, hwmon := range hwmons {
+		nameBytes, err := os.ReadFile(filepath.Join(hwmon, "name"))
+		if err != nil {
+			continue
+		}
+		driverName := strings.TrimSpace(string(nameBytes))
+		lowerName := strings.ToLower(driverName)
+
+		// 严格筛选 CPU 相关驱动，避免把 nvme 硬盘或网卡温度混进来
+		if !isCPUSensorName(lowerName) {
+			continue
+		}
+
+		// 查找该 hwmon 下的所有 temp*_input 文件
+		inputs, err := filepath.Glob(filepath.Join(hwmon, "temp*_input"))
+		if err != nil {
+			continue
+		}
+
+		for _, inputPath := range inputs {
+			tempBytes, err := os.ReadFile(inputPath)
+			if err != nil {
+				continue
+			}
+			tempMilli, err := strconv.ParseFloat(strings.TrimSpace(string(tempBytes)), 64)
+			if err != nil || tempMilli <= 0 {
+				continue
+			}
+
+			// 尝试读取对应的 temp*_label 文件（如 "Package id 0", "Tctl", "Core 0"）
+			base := filepath.Base(inputPath) // 例如 "temp1_input"
+			prefix := strings.TrimSuffix(base, "_input")
+			labelBytes, err := os.ReadFile(filepath.Join(hwmon, prefix+"_label"))
+
+			var key string
+			if err == nil && len(strings.TrimSpace(string(labelBytes))) > 0 {
+				label := strings.TrimSpace(string(labelBytes))
+				key = fmt.Sprintf("%s (%s)", label, driverName)
+			} else {
+				key = fmt.Sprintf("%s (%s)", driverName, prefix)
+			}
+
+			temps[key] = tempMilli / 1000.0
+		}
+	}
+
+	return temps
+}
+
+// isCPUSensorName 判断传感器驱动名是否属于 CPU
+func isCPUSensorName(lowerName string) bool {
+	cpuDrivers := []string{
+		"coretemp",    // Intel CPU
+		"k10temp",     // AMD CPU (官方驱动)
+		"zenpower",    // AMD Ryzen 第三方驱动
+		"cpu_thermal", // ARM / 树莓派 / 常见 SoC
+		"cpu-thermal", // 部分设备树命名
+		"soc_thermal", // 部分 ARM SoC
+		"acpitz",      // ACPI 通用热区
+	}
+	for _, d := range cpuDrivers {
+		if lowerName == d || strings.Contains(lowerName, "cpu") {
+			return true
+		}
+	}
+	return false
+}
+
+// getThermalZoneCPUTemperatures 原有的 /sys/class/thermal/thermal_zone* 采集逻辑（作为兜底）
+func getThermalZoneCPUTemperatures() (map[string]float64, error) {
 	temps := make(map[string]float64)
 
 	zones, err := filepath.Glob("/sys/class/thermal/thermal_zone*")
@@ -118,10 +204,8 @@ func getCPUTemperatures() (map[string]float64, error) {
 			continue
 		}
 		sensorType := strings.TrimSpace(string(typeBytes))
-
-		// 筛选常见的 CPU 温度传感器标识 (不同主板/架构命名可能不同)
-		// 常见标识: x86_pkg_temp (Intel封装温度), k10temp (AMD), coretemp, cpu-thermal (ARM)
 		lowerType := strings.ToLower(sensorType)
+
 		if strings.Contains(lowerType, "cpu") ||
 			strings.Contains(lowerType, "pkg") ||
 			strings.Contains(lowerType, "core") ||
@@ -134,8 +218,7 @@ func getCPUTemperatures() (map[string]float64, error) {
 			}
 
 			tempMilli, err := strconv.ParseFloat(strings.TrimSpace(string(tempBytes)), 64)
-			if err == nil {
-				// 内核输出的温度单位通常是毫摄氏度 (millidegree Celsius)，需要除以 1000
+			if err == nil && tempMilli > 0 {
 				key := fmt.Sprintf("%s (%s)", sensorType, filepath.Base(zone))
 				temps[key] = tempMilli / 1000.0
 			}

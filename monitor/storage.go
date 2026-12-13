@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -87,5 +88,8 @@ func getPhysicalPartitions() ([]DiskStat, error) {
 
 // unescapeOctal 处理 /proc/mounts 中挂载路径里的八进制转义字符（如空格 \040）
 func unescapeOctal(path string) string {
+	if upath, err := strconv.Unquote(`"` + strings.ReplaceAll(path, `"`, `\"`) + `"`); err == nil {
+		return upath
+	}
 	return strings.ReplaceAll(path, `\040`, " ")
 }

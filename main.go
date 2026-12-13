@@ -1,29 +1,31 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
-	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/zerozwt/limon/monitor"
 )
 
 //go:embed web
 var webRoot embed.FS
-var embFS http.Handler = http.FileServerFS(webRoot)
+var embFS http.Handler
 
-type limonHandler bool
+type limonHandler struct{}
 
 func (h limonHandler) ServeHTTP(rsp http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodGet {
-		rsp.WriteHeader(http.StatusBadRequest)
+		rsp.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
 	if req.URL.Path == "/stat" {
@@ -33,46 +35,57 @@ func (h limonHandler) ServeHTTP(rsp http.ResponseWriter, req *http.Request) {
 			md = []byte("{}")
 		}
 		rsp.Header().Set("Content-Type", "application/json")
-		rsp.Header().Set("Content-Length", fmt.Sprint(len(md)))
-		rsp.WriteHeader(http.StatusOK)
 		rsp.Write(md)
 		return
 	}
-	req.URL.Path, _ = url.JoinPath("/web", req.URL.Path)
 	embFS.ServeHTTP(rsp, req)
 }
 
-func waitSignal(done chan bool, server *http.Server) {
-	ch_sig := make(chan os.Signal, 1)
-	signal.Notify(ch_sig, syscall.SIGINT, syscall.SIGTERM)
-	<-ch_sig
-	server.Close()
+func waitSignal(done chan struct{}, server *http.Server) {
+	chSig := make(chan os.Signal, 1)
+	signal.Notify(chSig, syscall.SIGINT, syscall.SIGTERM)
+	<-chSig
+	defer close(done)
+
+	shutCtx, shutRelease := context.WithTimeout(context.Background(), time.Second*5)
+	defer shutRelease()
 	monitor.StopMonitorLoop()
-	close(done)
+
+	if err := server.Shutdown(shutCtx); err != nil {
+		fmt.Println("http server shutdown failed: ", err.Error())
+	}
 }
 
 func main() {
-	host := ""
-	port := 0
-	dnsmasqConf := "/etc/dnsmasq.conf"
+	var host string
+	var port int
+	var dnsmasqConf string
 	flag.StringVar(&host, "host", "127.0.0.1", "web interface host")
 	flag.IntVar(&port, "port", 8080, "web interface port")
 	flag.StringVar(&dnsmasqConf, "dnsmasq_conf", "/etc/dnsmasq.conf", "default dnsmasq conf")
 	flag.Parse()
 
+	tmpFS, err := fs.Sub(webRoot, "web")
+	if err != nil {
+		fmt.Println("init fs failed: ", err.Error())
+		return
+	}
+	embFS = http.FileServerFS(tmpFS)
+
 	server := &http.Server{
 		Addr:    fmt.Sprintf("%s:%d", host, port),
-		Handler: limonHandler(false),
+		Handler: limonHandler{},
 	}
 
-	runtime.GOMAXPROCS(runtime.NumCPU())
-
-	ch_done := make(chan bool)
-	go waitSignal(ch_done, server)
+	chDone := make(chan struct{})
+	go waitSignal(chDone, server)
 
 	monitor.SetDnsmasqConfFile(dnsmasqConf)
 	monitor.StartMonitorLoop()
-	server.ListenAndServe()
+	if err = server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		fmt.Println("http listen failed: ", err.Error())
+		return
+	}
 
-	<-ch_done
+	<-chDone
 }

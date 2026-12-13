@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<header>
+<head>
     <meta charset="UTF-8" />
     <title>Limon - 简单的Linux系统监控页面</title>
     <link rel="stylesheet" href="styles/main.css"/>
     <script type="text/javascript" src="js/canvas.js"></script>
-</header>
+</head>
 <body>
     <div class="frame">
         <h1>Limon<div></div></h1>
@@ -46,6 +46,20 @@
                 <div></div>
             </div>
         </div>
+    </template>
+    <template id="dhcp-table">
+        <table class="dhcp-table">
+            <thead>
+                <tr>
+                    <th>协议</th>
+                    <th>主机名</th>
+                    <th>IP 地址</th>
+                    <th>MAC 地址</th>
+                    <th>过期时间</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
     </template>
     <script type="text/javascript" src="js/stat.js"></script>
 </body>

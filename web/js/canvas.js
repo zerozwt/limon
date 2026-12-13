@@ -98,6 +98,8 @@ function drawTemperature(canvas, value, label = '') {
       ctx.fillText(line, centerX, y);
     });
   }
+
+  ctx.restore();
 }
 
 /**
@@ -207,17 +209,19 @@ function drawProgressWithLabels(canvas, used, cached, labels = []) {
 
   // 1. 适配高清屏（防止文字和边框模糊）
   const dpr = window.devicePixelRatio || 1;
-  const rect = canvas.getBoundingClientRect();
-  // 如果 canvas 没有通过 CSS 设置宽高，则回退使用属性宽高
-  const width = rect.width || canvas.width;
-  const height = rect.height || canvas.height;
-  
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
+  const cssWidth = canvas.clientWidth || canvas.width;
+  const cssHeight = canvas.clientHeight || canvas.height;
+  if (canvas.width !== cssWidth * dpr) {
+    canvas.width = cssWidth * dpr;
+    canvas.height = cssHeight * dpr;
+    canvas.style.width = `${cssWidth}px`;
+    canvas.style.height = `${cssHeight}px`;
+  }
+  ctx.save();
   ctx.scale(dpr, dpr);
 
   // 清空画布
-  ctx.clearRect(0, 0, width, height);
+  ctx.clearRect(0, 0, cssWidth, cssHeight);
 
   // 2. 样式与布局配置（可根据需要微调）
   const config = {
@@ -237,7 +241,7 @@ function drawProgressWithLabels(canvas, used, cached, labels = []) {
   };
 
   // 3. 绘制横向进度条
-  const barWidth = width - config.paddingX * 2;
+  const barWidth = cssWidth - config.paddingX * 2;
   const barX = config.paddingX;
   const barY = config.paddingTop;
 
@@ -268,7 +272,7 @@ function drawProgressWithLabels(canvas, used, cached, labels = []) {
   ctx.textBaseline = 'middle';
 
   const boxSize = config.fontSize; // 正方形边长与文本等高
-  const maxLineWidth = width - config.paddingX * 2;
+  const maxLineWidth = cssWidth - config.paddingX * 2;
   
   const lines = []; // 存放每一行的图例数据: { items: [], totalWidth: number }
   let currentLine = { items: [], totalWidth: 0 };
@@ -307,7 +311,7 @@ function drawProgressWithLabels(canvas, used, cached, labels = []) {
 
   lines.forEach((line, lineIndex) => {
     // 计算当前行居中的起始 X 坐标
-    let currentX = (width - line.totalWidth) / 2;
+    let currentX = (cssWidth - line.totalWidth) / 2;
     // 计算当前行的垂直中心 Y 坐标
     const centerY = startY + lineIndex * config.lineHeight + config.lineHeight / 2;
 
@@ -337,4 +341,6 @@ function drawProgressWithLabels(canvas, used, cached, labels = []) {
       currentX += item.itemWidth + config.itemGap;
     });
   });
+
+  ctx.restore();
 }

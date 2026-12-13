@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,18 +24,26 @@ type LeaseRecord struct {
 	ClientID   string `json:"client_id"`   // IPv4 Client-ID 或 IPv6 DUID/IAID
 }
 
-var dnsmasqConf string = "/etc/dnsmasq.conf"
+var dnsmasqConfValue atomic.Value
 
 func SetDnsmasqConfFile(file string) {
 	if len(file) > 0 {
 		if absFile, err := filepath.Abs(file); err == nil {
-			dnsmasqConf = absFile
+			dnsmasqConfValue.Store(absFile)
 		}
 	}
 }
 
+func getDnsmasqConfValue() (string, bool) {
+	ret, ok := dnsmasqConfValue.Load().(string)
+	return ret, ok
+}
+
 func getDHCPLease() []LeaseRecord {
 	// 1. 动态解析配置文件，获取租约文件路径
+	// 这里忽略getDnsmasqConfValue返回的bool也没问题
+	// 就算是false，传入findLeaseFile也会立即返回空串，进入下面的兜底逻辑
+	dnsmasqConf, _ := getDnsmasqConfValue()
 	leaseFile := findLeaseFile(dnsmasqConf)
 	if leaseFile == "" {
 		// dnsmasq 默认租约文件路径回退
@@ -125,8 +134,14 @@ func findLeaseFile(confPath string) string {
 						continue
 					}
 					// 如果指定了后缀过滤（例如 .conf）
+					// 后缀也有可能是 *.conf 或者其他通配符，也要考虑
 					if len(parts) > 1 && parts[1] != "" {
-						if !strings.HasSuffix(name, parts[1]) {
+						ok, err := filepath.Match(parts[1], name)
+						if err != nil {
+							// 这种一般来说就是配置本身写的有问题了
+							continue
+						}
+						if !ok && !strings.HasSuffix(name, parts[1]) {
 							continue
 						}
 					}

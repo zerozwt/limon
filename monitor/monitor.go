@@ -14,12 +14,31 @@ type MonitorData struct {
 	DHCP  []LeaseRecord `json:"dhcp"`
 }
 
-var monData *MonitorData
+var monData atomic.Pointer[MonitorData]
 
 func GetMonitorData() *MonitorData {
 	// 将持续刷新数据的剩余时间调整为15秒
 	atomic.StoreInt32(&mLoopLifeTime, 15)
-	return monData
+	ret := monData.Load()
+	if ret == nil {
+		chNotify := make(chan struct{})
+		select {
+		case chLoopQuickWake <- chNotify:
+			select {
+			case <-chNotify:
+				ret = monData.Load()
+				return ret
+			case <-chLoopStopConfirm:
+				// 真的会出现这个状况吗？ chNotify 给到了快速唤醒通道，但是回来之前采集线程就停了？无论如何还是保险吧
+				return ret
+			}
+		case <-chLoopStopConfirm:
+			// 虽然几乎不可能出现这个情况，但是 monitorLoop() 停了
+			// 只是保证至少这个函数绝不能一直卡住
+			return ret
+		}
+	}
+	return ret
 }
 
 func StartMonitorLoop() {
@@ -38,20 +57,33 @@ func StopMonitorLoop() {
 var mLoopStarted int32 = 0
 var mLoopStopped int32 = 0
 var mLoopLifeTime int32 = 0
-var chLoopStop chan bool = make(chan bool)
-var chLoopStopConfirm chan bool = make(chan bool)
+var chLoopStop chan struct{} = make(chan struct{})
+var chLoopStopConfirm chan struct{} = make(chan struct{})
+var chLoopQuickWake chan chan struct{} = make(chan chan struct{})
 
 func monitorLoop() {
+	defer close(chLoopStopConfirm) // 确保这个channel代表了采集线程的真正停止
 	for {
 		select {
 		case <-chLoopStop:
-			close(chLoopStopConfirm)
 			return
+		case chNotify := <-chLoopQuickWake:
+			if monData.Load() == nil {
+				updateMonitorData()
+				time.Sleep(time.Second / 4)
+				updateMonitorData()
+			}
+			if monData.Load().CPU == nil || len(monData.Load().CPU.Load) == 0 {
+				// 虽然此时的 monData.Load().CPU 已经不可能是nil，不过还是加一个断路器判断吧
+				time.Sleep(time.Second / 4)
+				updateMonitorData()
+			}
+			close(chNotify)
 		case <-time.After(time.Second):
 			if atomic.AddInt32(&mLoopLifeTime, -1) >= 0 {
 				updateMonitorData()
 			} else {
-				monData = nil
+				monData.Store(nil)
 				atomic.AddInt32(&mLoopLifeTime, 1)
 			}
 		}
@@ -64,7 +96,7 @@ func updateMonitorData() {
 	data.Disks, _ = getPhysicalPartitions()
 	data.Net = getNetworkStats()
 	data.DHCP = getDHCPLease()
-	monData = data
+	monData.Store(data)
 }
 
 //-----------------------------------------------------------
