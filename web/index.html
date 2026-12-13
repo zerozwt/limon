@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<header>
+    <meta charset="UTF-8" />
+    <title>Limon - 简单的Linux系统监控页面</title>
+    <link rel="stylesheet" href="styles/main.css"/>
+    <script type="text/javascript" src="js/canvas.js"></script>
+</header>
+<body>
+    <div class="frame">
+        <h1>Limon<div></div></h1>
+        <div id="cpu" class="board">
+            <h2>CPU</h2>
+            <div class="content"></div>
+        </div>
+        <div id="mem" class="board">
+            <h2>内存</h2>
+            <div class="content"></div>
+        </div>
+        <div id="disks" class="board">
+            <h2>磁盘</h2>
+            <div class="content"></div>
+        </div>
+        <div id="net" class="board">
+            <h2>网络接口</h2>
+            <div class="content"></div>
+        </div>
+        <div id="dhcp" class="board">
+            <h2>DHCP客户端</h2>
+            <div class="content"></div>
+        </div>
+    </div>
+    <template id="tileflow">
+        <div class="tileflow">
+            <h3></h3>
+            <div class="tiles"></div>
+        </div>
+    </template>
+    <template id="divrow">
+        <div class="entry">
+            <div class="row">
+                <div></div>
+                <img src="assets/triangle_up.svg"/>
+                <div></div>
+                <img src="assets/triangle_down.svg"/>
+                <div></div>
+            </div>
+        </div>
+    </template>
+    <script type="text/javascript" src="js/stat.js"></script>
+</body>
+</html>

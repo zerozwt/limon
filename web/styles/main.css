@@ -1,0 +1,91 @@
+body {
+  margin: 0;
+  background-color: #f2f2f2;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+canvas.tile {
+  background: #ffffff;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  margin: 10px;
+  height: 180px;
+  width: 300px;
+  flex-shrink: 0;
+  display: block;
+}
+
+div.tiles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+canvas.bar {
+  background: #ffffff;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  height: 120px;
+  width: 800px;
+  margin: 8px auto;
+}
+
+div.wrapper {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+div.frame {
+  margin: 0 auto;
+  max-width: 1296px;
+  height: 100%;
+  padding-top: 16px;
+}
+
+div.frame > h1 {
+  padding-bottom: 8px;
+}
+
+div.frame > h1 > div {
+  border-bottom: 1px black solid;
+  width: 100%;
+  margin: 8px 0;
+}
+
+div.entry {
+  margin: 8px;
+  padding: 8px;
+  background-color: #ffffff;
+  border-radius: 6px;
+}
+
+div.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1;
+  padding: 8px 0;
+}
+
+div.row > img {
+  flex-shrink: 0;
+  display: block;
+  margin-left: 32px;
+}
+
+div.row > div:first-child {
+  margin: 0 16px;
+}
+
+div.board {
+  margin: 16px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background-color: #f5f7fa;
+}
+
+#dhcp {
+  display: none;
+}
